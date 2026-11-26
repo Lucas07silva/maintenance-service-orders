@@ -1,67 +1,24 @@
 package br.com.maintenance.model;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
-import org.springframework.data.mongodb.core.mapping.DocumentReference;
-import org.springframework.data.mongodb.core.mapping.Field;
-import jakarta.validation.constraints.*;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.math.BigDecimal;
-import java.util.List;
-
 public class Endereco {
-    @Id
-    private String id;
-    private String rua;
-    private String numero;
-    private String bairro;
-    private String cidade;
-    private String estado;
-    private String cep;
+    private String street;
+    private String number;
+    private String neighborhood;
+    private String city;
+    private String state;
+    private String postalCode;
 
     public Endereco() {}
-
-    public String getId() { 
-        return id; 
-    }
-    public void setId(String id) { 
-        this.id = id; 
-    }
-    public String getRua() { 
-        return rua; 
-    }
-    public void setRua(String rua) { 
-        this.rua = rua; 
-    }
-    public String getNumero() { 
-        return numero; 
-    }
-    public void setNumero(String numero) { 
-        this.numero = numero; 
-    }
-    public String getBairro() { 
-        return bairro; 
-    }
-    public void setBairro(String bairro) { 
-        this.bairro = bairro; 
-    }
-    public String getCidade() { 
-        return cidade; 
-    }
-    public void setCidade(String cidade) { 
-        this.cidade = cidade; 
-    }
-    public String getEstado() { 
-        return estado; 
-    }
-    public void setEstado(String estado) { 
-        this.estado = estado; 
-    }
-    public String getCep() { 
-        return cep; 
-    }
-    public void setCep(String cep) { 
-        this.cep = cep; 
-    }
+    public String getStreet() { return street; }
+    public void setStreet(String street) { this.street = street; }
+    public String getNumber() { return number; }
+    public void setNumber(String number) { this.number = number; }
+    public String getNeighborhood() { return neighborhood; }
+    public void setNeighborhood(String neighborhood) { this.neighborhood = neighborhood; }
+    public String getCity() { return city; }
+    public void setCity(String city) { this.city = city; }
+    public String getState() { return state; }
+    public void setState(String state) { this.state = state; }
+    public String getPostalCode() { return postalCode; }
+    public void setPostalCode(String postalCode) { this.postalCode = postalCode; }
 }

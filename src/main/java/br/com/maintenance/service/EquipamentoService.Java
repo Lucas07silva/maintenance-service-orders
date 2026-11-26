@@ -1,33 +1,79 @@
 package br.com.maintenance.service;
 
-import br.com.maintenance.model.Equipamento;
-import br.com.maintenance.repository.EquipamentoRepository;
-import br.com.maintenance.exception.NotFoundException;
 import br.com.maintenance.exception.ConflictException;
+import br.com.maintenance.exception.NotFoundException;
+import br.com.maintenance.model.Equipamento;
+import br.com.maintenance.model.Setor;
+import br.com.maintenance.repository.EquipamentoRepository;
+import br.com.maintenance.repository.SetorRepository;
 import org.springframework.stereotype.Service;
+
 import java.util.List;
 
 @Service
 public class EquipamentoService {
-    private final EquipamentoRepository repository;
-    public EquipamentoService(EquipamentoRepository repository) { this.repository = repository; }
+    private final EquipamentoRepository equipamentoRepository;
+    private final SetorRepository setorRepository;
 
-    public Equipamento criar(Equipamento item) {
-        if (item.getAssetCode() == null || item.getAssetCode().isBlank())
-            throw new IllegalArgumentException("O campo assetCode é obrigatório.");
-        if (repository.findByAssetCode(item.getAssetCode()).isPresent())
-            throw new ConflictException("Código de patrimônio já cadastrado.");
-        return repository.save(item);
+    public EquipamentoService(EquipamentoRepository equipamentoRepository, SetorRepository setorRepository) {
+        this.equipamentoRepository = equipamentoRepository;
+        this.setorRepository = setorRepository;
     }
-    public List<Equipamento> listar() { return repository.findAll(); }
-    public Equipamento buscar(String id) { return repository.findById(id).orElseThrow(() -> new NotFoundException("Equipamento não encontrado: " + id)); }
+
+    public Equipamento criar(Equipamento equipamento) {
+        validarDados(equipamento);
+        if (equipamentoRepository.existsByAssetCode(equipamento.getAssetCode())) {
+            throw new ConflictException("Código patrimonial já cadastrado.");
+        }
+        validarSetor(equipamento.getSector());
+        equipamento.setId(null);
+        return equipamentoRepository.save(equipamento);
+    }
+
+    public List<Equipamento> listar() {
+        return equipamentoRepository.findAll();
+    }
+
+    public Equipamento buscar(String id) {
+        return equipamentoRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Equipamento não encontrado: " + id));
+    }
+
+    public Equipamento buscarPorCodigo(String codigo) {
+        return equipamentoRepository.findByAssetCode(codigo)
+                .orElseThrow(() -> new NotFoundException("Equipamento não encontrado com código patrimonial: " + codigo));
+    }
+
     public Equipamento atualizar(String id, Equipamento dados) {
         Equipamento atual = buscar(id);
+        validarDados(dados);
+        if (equipamentoRepository.existsByAssetCodeAndIdNot(dados.getAssetCode(), id)) {
+            throw new ConflictException("Código patrimonial já utilizado por outro equipamento.");
+        }
+        validarSetor(dados.getSector());
         dados.setId(atual.getId());
-        return repository.save(dados);
+        return equipamentoRepository.save(dados);
     }
+
     public void excluir(String id) {
-        if (!repository.existsById(id)) throw new NotFoundException("Equipamento não encontrado: " + id);
-        repository.deleteById(id);
+        if (!equipamentoRepository.existsById(id)) {
+            throw new NotFoundException("Equipamento não encontrado: " + id);
+        }
+        equipamentoRepository.deleteById(id);
+    }
+
+    private void validarDados(Equipamento equipamento) {
+        if (equipamento == null || equipamento.getName() == null || equipamento.getName().isBlank()) {
+            throw new IllegalArgumentException("O nome do equipamento é obrigatório.");
+        }
+        if (equipamento.getAssetCode() == null || equipamento.getAssetCode().isBlank()) {
+            throw new IllegalArgumentException("O código patrimonial é obrigatório.");
+        }
+    }
+
+    private void validarSetor(Setor setor) {
+        if (setor != null && (setor.getId() == null || setor.getId().isBlank() || !setorRepository.existsById(setor.getId()))) {
+            throw new NotFoundException("Setor informado não foi encontrado.");
+        }
     }
 }

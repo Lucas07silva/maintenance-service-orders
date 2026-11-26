@@ -179,11 +179,14 @@ Exemplo conceitual:
 
 ```json
 {
-  "descricao": "Manutenção preventiva",
-  "falha": {
-    "descricao": "Falha no sistema de refrigeração",
-    "gravidade": "MEDIA"
-  }
+  "failure": {
+    "category": "MECANICA",
+    "symptom": "Vibração acima do normal",
+    "severity": "MEDIA"
+  },
+  "activities": [
+    { "description": "Inspecionar o conjunto", "completed": false }
+  ]
 }
 ```
 
@@ -220,21 +223,16 @@ Assim, armazenamos o equipamento separadamente e utilizamos seu identificador pa
 
 Uma das principais funcionalidades do projeto é o gerenciamento das ordens de serviço.
 
-Para entender a lógica, imagine o seguinte cenário:
+O funcionamento implementado é:
 
-Uma máquina industrial apresenta um problema e precisa passar por manutenção.
-
-O funcionamento esperado é:
-
-1. O equipamento já precisa estar cadastrado no sistema.
-2. O técnico responsável deve estar cadastrado.
-3. Uma ordem de serviço é criada.
-4. A ordem recebe a identificação do equipamento e do técnico.
-5. São registradas as informações da falha.
-6. As atividades necessárias são adicionadas.
-7. As peças utilizadas podem ser registradas.
-8. A ordem pode ser atualizada durante a manutenção.
-9. Após a conclusão, as informações ficam disponíveis para consulta e histórico.
+1. O equipamento deve estar cadastrado.
+2. Um técnico pode ser associado à ordem; se for informado, precisa estar cadastrado.
+3. A ordem de serviço deve possuir um código único.
+4. A ordem recebe a referência do equipamento e, opcionalmente, a referência do técnico.
+5. As informações da falha e as atividades são armazenadas como documentos incorporados.
+6. As peças utilizadas podem ser registradas como itens incorporados, cada um apontando para uma peça cadastrada.
+7. O Service valida referências e quantidades antes de persistir a ordem.
+8. O Controller retorna o status HTTP adequado.
 
 ### 6.1 Fluxo de criação de uma ordem de serviço
 
@@ -245,16 +243,16 @@ O funcionamento esperado é:
           RECEBER REQUISIÇÃO
                    |
                    v
-       VALIDAR DADOS DA REQUISIÇÃO
+       VALIDAR CÓDIGO E EQUIPAMENTO
                    |
                    v
-      VERIFICAR EQUIPAMENTO NO BANCO
+       VERIFICAR EQUIPAMENTO NO BANCO
                    |
                    v
-        VERIFICAR TÉCNICO CADASTRADO
+      VALIDAR TÉCNICO (SE INFORMADO)
                    |
                    v
-       VALIDAR INFORMAÇÕES DA ORDEM
+     VALIDAR PEÇAS E QUANTIDADES (SE HOUVER)
                    |
                    v
        SALVAR ORDEM NO MONGODB
@@ -263,53 +261,39 @@ O funcionamento esperado é:
           RETORNAR RESPOSTA HTTP
 ```
 
-Se alguma validação falhar, a operação deve ser interrompida e uma resposta adequada deve ser retornada.
+Se alguma validação falhar, a operação é interrompida e uma resposta adequada é retornada.
 
 ## 7. Regras de negócio e integridade dos dados
 
-As regras de negócio são responsáveis por impedir operações inválidas e manter a consistência das informações.
+As regras são verificadas na camada Service; as anotações Jakarta Validation também são ativadas nos Controllers por `@Valid`.
 
-As regras abaixo representam os controles que devem ser implementados e testados no sistema.
+### Regra 1 — Campos obrigatórios
 
-### Regra 1 — Validação de referências
+- Equipamento: `name` e `assetCode`.
+- Técnico: `name` e `registration`.
+- Ordem de serviço: `code` e referência para um equipamento existente.
+- Cada item de peça, quando utilizado, deve ter uma peça cadastrada e quantidade maior que zero.
 
-Uma ordem de serviço não deve ser cadastrada com um equipamento ou técnico inexistente.
+### Regra 2 — Controle de duplicidade
 
-Antes de salvar a ordem, o Service deve consultar os respectivos Repositories.
+- `assetCode` não pode se repetir entre equipamentos.
+- `registration` não pode se repetir entre técnicos.
+- O e-mail, quando informado para um técnico, não pode pertencer a outro técnico.
+- `code` não pode se repetir entre ordens de serviço.
 
-Isso evita referências inválidas.
+### Regra 3 — Integridade das referências
 
-### Regra 2 — Validação de campos obrigatórios
+- O setor informado em um equipamento precisa existir.
+- O equipamento relacionado à ordem precisa existir.
+- O técnico e as peças, quando informados na ordem, precisam existir.
 
-O sistema não deve aceitar informações obrigatórias vazias ou nulas.
+### Regra 4 — Quantidade de peças
 
-Exemplos:
-
-- Nome do equipamento.
-- Identificação do técnico.
-- Descrição da ordem de serviço.
-- Identificação do equipamento relacionado.
-
-Podem ser utilizadas as anotações de validação do Jakarta Validation.
-
-### Regra 3 — Controle de duplicidade
-
-O sistema deve impedir cadastros duplicados quando existir uma regra de unicidade definida.
-
-Por exemplo, o código de identificação de um equipamento não deve ser repetido.
-
-Essa verificação deve acontecer na camada Service e, quando possível, também ser protegida por um índice único no MongoDB.
+A quantidade informada no item deve ser positiva e não pode superar o estoque registrado para a peça. Nesta versão, o sistema apenas valida a disponibilidade; não realiza baixa automática do estoque.
 
 ### Proteção da integridade
 
-A integridade dos dados é protegida por diferentes mecanismos:
-
-- Validação de campos recebidos pela API.
-- Verificação de existência de documentos relacionados.
-- Regras de negócio implementadas na camada Service.
-- Restrições de unicidade quando aplicáveis.
-- Tratamento centralizado de exceções.
-- Respostas HTTP adequadas para operações inválidas.
+A integridade é protegida por validações HTTP, verificações no Service, tratamento centralizado de exceções e declarações de índices únicos nos models. A criação automática dos índices está desabilitada por padrão para permitir o uso inicial de bases antigas com documentos incompletos; depois da migração/limpeza dos dados, os índices únicos devem ser criados no MongoDB para reforçar a proteção contra duplicidade concorrente.
 
 ## 8. Operações CRUD
 
@@ -322,12 +306,11 @@ CRUD representa as quatro operações fundamentais de manipulação de dados.
 | Update | Atualizar um registro | PUT |
 | Delete | Excluir um registro | DELETE |
 
-O sistema deve disponibilizar operações CRUD para pelo menos três entidades principais, conforme os requisitos da atividade.
-
-As entidades escolhidas para esse conjunto de operações são:
+O sistema disponibiliza operações CRUD para quatro entidades principais:
 
 - Equipamento.
 - Técnico.
+- Peça.
 - Ordem de Serviço.
 
 ### 8.1 Códigos de resposta HTTP
@@ -449,14 +432,11 @@ http://localhost:8080
 
 ## 10. Testando a API com Insomnia
 
-O Insomnia permite realizar requisições HTTP e verificar o comportamento da API sem precisar desenvolver uma interface gráfica.
+A API fica disponível em `http://localhost:8080` quando a aplicação está em execução.
 
 ### 10.1 Criando um ambiente
 
-1. Abra o Insomnia.
-2. Crie um novo projeto ou Collection.
-3. Crie um ambiente chamado `Local`.
-4. Configure a variável:
+No Insomnia, crie um Environment chamado `Local` com:
 
 ```json
 {
@@ -464,239 +444,205 @@ O Insomnia permite realizar requisições HTTP e verificar o comportamento da AP
 }
 ```
 
-A URL-base será utilizada nas requisições.
+Use `{{ _.base_url }}` no início das URLs.
 
-### 10.2 Exemplo de teste — Equipamentos
+### 10.2 Equipamentos
 
-Os caminhos abaixo são exemplos de referência. Utilize os caminhos efetivamente definidos nas anotações `@RequestMapping` e nos métodos `@GetMapping`, `@PostMapping`, `@PutMapping` e `@DeleteMapping` do seu Controller.
-
-**Cadastrar equipamento**
-
-Método:
-
-```http
-POST
-```
-
-URL de referência:
-
-```text
-{{ _.base_url }}/api/equipamentos
-```
+**Cadastrar equipamento — POST `{{ _.base_url }}/api/equipamentos`**
 
 Body → JSON:
 
 ```json
 {
-  "nome": "Compressor Industrial",
-  "descricao": "Compressor de ar industrial",
-  "codigo": "EQP001"
+  "name": "Compressor industrial",
+  "assetCode": "COMP-001",
+  "model": "X200",
+  "manufacturer": "Fabricante Exemplo",
+  "serialNumber": "SN-1001",
+  "installationDate": "2025-04-10",
+  "status": "ATIVO",
+  "notes": "Equipamento da linha principal"
 }
 ```
 
-Os campos devem ser ajustados conforme os atributos obrigatórios da classe `Equipamento`.
+`name` e `assetCode` são obrigatórios. `assetCode` não pode ser repetido. A resposta esperada é HTTP 201 e contém o `id` criado. Guarde esse identificador para os testes de consulta, atualização e exclusão.
 
-Resposta esperada: HTTP 201 Created.
+**Listar — GET `{{ _.base_url }}/api/equipamentos`**
 
-**Consultar todos os equipamentos**
+**Buscar por ID — GET `{{ _.base_url }}/api/equipamentos/ID_DO_EQUIPAMENTO`**
 
-```http
-GET {{ _.base_url }}/api/equipamentos
+**Buscar por código patrimonial — GET `{{ _.base_url }}/api/equipamentos/codigo/COMP-001`**
+
+A busca por código patrimonial é exata e retorna o equipamento completo; um código não cadastrado retorna 404.
+
+**Atualizar — PUT `{{ _.base_url }}/api/equipamentos/ID_DO_EQUIPAMENTO`**
+
+O PUT recebe o objeto completo. Exemplo de body: envie novamente todos os campos que deseja manter, alterando somente o valor necessário.
+
+**Excluir — DELETE `{{ _.base_url }}/api/equipamentos/ID_DO_EQUIPAMENTO`**
+
+A resposta esperada para exclusão é HTTP 204 sem corpo.
+
+### 10.3 Técnicos
+
+**Cadastrar — POST `{{ _.base_url }}/api/tecnicos`**
+
+```json
+{
+  "name": "Carlos Souza",
+  "registration": "TEC-001",
+  "phone": "75999990000",
+  "email": "carlos@empresa.com",
+  "specialties": ["Mecânica industrial", "Hidráulica"],
+  "status": "ATIVO"
+}
 ```
 
-Resposta esperada: HTTP 200 OK.
+`name` e `registration` são obrigatórios. A matrícula não pode se repetir. O e-mail, quando informado, também não pode estar cadastrado em outro técnico.
 
-**Consultar equipamento por ID**
+As demais operações são:
 
-```http
-GET {{ _.base_url }}/api/equipamentos/ID_DO_EQUIPAMENTO
-```
+- GET `{{ _.base_url }}/api/tecnicos`
+- GET `{{ _.base_url }}/api/tecnicos/ID_DO_TECNICO`
+- GET `{{ _.base_url }}/api/tecnicos/matricula/TEC-001` — localizar pela matrícula (busca exata)
+- PUT `{{ _.base_url }}/api/tecnicos/ID_DO_TECNICO`
+- DELETE `{{ _.base_url }}/api/tecnicos/ID_DO_TECNICO`
 
-**Atualizar equipamento**
+### 10.4 Peças
 
-```http
-PUT {{ _.base_url }}/api/equipamentos/ID_DO_EQUIPAMENTO
-```
+**Cadastrar peça — POST `{{ _.base_url }}/api/pecas`**
 
 Body → JSON:
 
 ```json
 {
-  "nome": "Compressor Industrial Atualizado",
-  "descricao": "Compressor revisado",
-  "codigo": "EQP001"
+  "name": "Rolamento industrial",
+  "code": "PEC-001",
+  "manufacturer": "Fabricante Exemplo",
+  "unit": "UN",
+  "unitPrice": 25.50,
+  "stockQuantity": 10,
+  "minimumStock": 2
 }
 ```
 
-**Excluir equipamento**
+`name`, `code` e `stockQuantity` são obrigatórios. O código não pode se repetir. Estoque, estoque mínimo e preço unitário não podem ser negativos. `minimumStock` e `unitPrice` são opcionais. O campo `supplier` também é opcional; quando informado, use `{ "id": "ID_DO_FORNECEDOR" }` de um fornecedor existente.
 
-```http
-DELETE {{ _.base_url }}/api/equipamentos/ID_DO_EQUIPAMENTO
-```
+As demais operações são:
 
-Resposta esperada: HTTP 204 No Content.
+- GET `{{ _.base_url }}/api/pecas`
+- GET `{{ _.base_url }}/api/pecas/ID_DA_PECA`
+- GET `{{ _.base_url }}/api/pecas/codigo/PEC-001` — localizar pelo código (busca exata)
+- PUT `{{ _.base_url }}/api/pecas/ID_DA_PECA`
+- DELETE `{{ _.base_url }}/api/pecas/ID_DA_PECA`
 
-### 10.3 Exemplo de teste — Técnicos
+**Importante:** o cadastro/atualização de peça registra a quantidade informada. A inclusão de uma peça em uma ordem de serviço apenas valida a disponibilidade; não realiza baixa automática do estoque.
 
-**Cadastrar técnico**
+### 10.5 Ordens de serviço
 
-```http
-POST {{ _.base_url }}/api/tecnicos
-```
+Primeiro cadastre um equipamento e copie o `id` devolvido. Depois envie a ordem:
 
-Body de referência:
+**Cadastrar — POST `{{ _.base_url }}/api/ordens-servico`**
 
 ```json
 {
-  "nome": "Carlos Silva",
-  "especialidade": "Mecânica"
+  "code": "OS-0001",
+  "equipment": { "id": "ID_DO_EQUIPAMENTO" },
+  "technician": { "id": "ID_DO_TECNICO" },
+  "type": "PREVENTIVA",
+  "priority": "ALTA",
+  "status": "ABERTA",
+  "openedAt": "2026-11-14T09:00:00",
+  "failure": {
+    "category": "MECANICA",
+    "symptom": "Vibração acima do normal",
+    "severity": "MEDIA"
+  },
+  "activities": [
+    { "description": "Inspecionar o conjunto", "completed": false }
+  ],
+  "parts": []
 }
 ```
 
-**Consultar técnicos**
+Substitua os identificadores pelos valores retornados pela sua API. O campo `technician` é opcional; quando informado, o ID deve existir. `equipment` é obrigatório e precisa apontar para um equipamento cadastrado. `code` deve ser único.
 
-```http
-GET {{ _.base_url }}/api/tecnicos
-```
-
-**Consultar técnico por ID**
-
-```http
-GET {{ _.base_url }}/api/tecnicos/ID_DO_TECNICO
-```
-
-**Atualizar técnico**
-
-```http
-PUT {{ _.base_url }}/api/tecnicos/ID_DO_TECNICO
-```
-
-**Excluir técnico**
-
-```http
-DELETE {{ _.base_url }}/api/tecnicos/ID_DO_TECNICO
-```
-
-### 10.4 Exemplo de teste — Ordens de Serviço
-
-A ordem de serviço é a principal entidade de operação do sistema.
-
-Ela relaciona informações do equipamento, técnico, atividades e peças utilizadas.
-
-**Cadastrar ordem de serviço**
-
-```http
-POST {{ _.base_url }}/api/ordens-servico
-```
-
-Body conceitual:
+Para testar peças utilizadas, cadastre primeiro uma peça pelo endpoint `POST /api/pecas` e copie o ID retornado. Depois use este formato dentro do array `parts`:
 
 ```json
 {
-  "descricao": "Manutenção preventiva do compressor",
-  "equipamentoId": "ID_DO_EQUIPAMENTO",
-  "tecnicoId": "ID_DO_TECNICO"
+  "part": { "id": "ID_DA_PECA" },
+  "quantity": 1,
+  "unitPrice": 25.50
 }
 ```
 
-Esse JSON é apenas ilustrativo. Os nomes dos campos e os demais atributos devem seguir a estrutura real da classe `OrdemServico`.
+A aplicação verifica se a peça existe e se a quantidade solicitada não supera o estoque registrado. **Ela não baixa o estoque automaticamente.**
 
-**Consultar todas as ordens**
+As demais operações são:
 
-```http
-GET {{ _.base_url }}/api/ordens-servico
-```
+- GET `{{ _.base_url }}/api/ordens-servico`
+- GET `{{ _.base_url }}/api/ordens-servico/ID_DA_ORDEM`
+- GET `{{ _.base_url }}/api/ordens-servico/codigo/OS-0001` — localizar pelo código (busca exata)
+- PUT `{{ _.base_url }}/api/ordens-servico/ID_DA_ORDEM`
+- DELETE `{{ _.base_url }}/api/ordens-servico/ID_DA_ORDEM`
 
-**Consultar uma ordem por ID**
+### 10.6 Testes de erro
 
-```http
-GET {{ _.base_url }}/api/ordens-servico/ID_DA_ORDEM
-```
+| Cenário | Resultado esperado |
+|---|---:|
+| Equipamento sem `name` ou `assetCode` | 400 |
+| Matrícula de técnico repetida | 409 |
+| `assetCode`, matrícula, código de peça ou código de OS repetido | 409 |
+| Buscar ID inexistente | 404 |
+| Peça com estoque, estoque mínimo ou preço unitário negativo | 400 |
+| Peça com fornecedor inexistente | 404 |
+| Ordem sem equipamento | 400 |
+| Ordem com equipamento/técnico/peça inexistente | 404 |
+| Quantidade de peça maior que o estoque | 409 |
+| Excluir registro inexistente | 404 |
 
-**Atualizar ordem**
-
-```http
-PUT {{ _.base_url }}/api/ordens-servico/ID_DA_ORDEM
-```
-
-**Excluir ordem**
-
-```http
-DELETE {{ _.base_url }}/api/ordens-servico/ID_DA_ORDEM
-```
-
-### 10.5 Testando erros e validações
-
-Além de testar operações bem-sucedidas, é importante verificar o comportamento do sistema diante de dados inválidos.
-
-Sugestões:
-
-| Teste | Resultado esperado |
-|---|---|
-| Cadastrar equipamento sem nome | HTTP 400 |
-| Consultar ID inexistente | HTTP 404 |
-| Cadastrar código de equipamento duplicado | HTTP 409 |
-| Criar ordem com equipamento inexistente | HTTP 400 ou 404, conforme a implementação |
-| Atualizar registro inexistente | HTTP 404 |
-| Excluir registro inexistente | HTTP 404 |
-
-Os resultados reais dependem das regras implementadas no projeto.
+Os códigos são os mapeados pelo tratamento de exceções da aplicação. Para testar duplicidade, use uma base de desenvolvimento. A criação automática de índices está desabilitada por padrão; as verificações de duplicidade também são executadas nos services.
 
 ## 11. Testes automatizados
 
-Os testes automatizados ajudam a verificar se as funcionalidades continuam funcionando corretamente após alterações no código.
+Os testes de unidade utilizam JUnit 5 e Mockito. Eles verificam as regras dos services sem depender de uma instância real do MongoDB.
 
-O projeto utiliza JUnit e Mockito para testar comportamentos da aplicação.
+Cobertura incluída:
 
-Exemplo de teste:
+- Equipamento: criação válida, código patrimonial duplicado, setor inexistente, pesquisa por código, tratamento de código não encontrado e preservação do ID na atualização.
+- Técnico: criação, matrícula duplicada, e-mail duplicado, pesquisa por matrícula e tratamento de matrícula não encontrada.
+- Peça: criação válida, código duplicado, estoque negativo, fornecedor inexistente, consulta por ID e código, tratamento de código não encontrado, atualização com preservação de ID e exclusão.
+- Ordem de serviço: criação com equipamento existente, equipamento inexistente, código duplicado, estoque insuficiente de peça, pesquisa por código e tratamento de código não encontrado.
 
-```java
-@Test
-void deveBuscarEquipamentoPorId() {
-    // Preparar os dados do teste
-    // Simular o retorno do Repository
-    // Executar o método do Service
-    // Verificar o resultado
-}
-```
-
-Para executar os testes pelo terminal:
+Na pasta do projeto, execute:
 
 ```powershell
 mvn test
 ```
 
-Para executar pelo IntelliJ:
+Para executar a aplicação após os testes:
 
-1. Acesse `src/test/java`.
-2. Localize a classe de teste.
-3. Clique com o botão direito.
-4. Selecione `Run`.
+```powershell
+mvn spring-boot:run
+```
 
-É importante testar tanto os cenários positivos quanto os cenários de erro.
+Os testes unitários não substituem o teste manual da conexão com MongoDB e das requisições no Insomnia. A validação final de ponta a ponta deve ser feita em um banco de desenvolvimento.
 
 ## 12. Consultas e scripts MongoDB
 
-O diretório `mongodb/` contém materiais relacionados à criação, manipulação e consulta dos dados no MongoDB.
+A pasta `mongodb/` foi preservada com os scripts e dados da atividade de modelagem. **Atenção à divergência já existente nos arquivos:** `01_database.js`, `02_collections.js` e `04_queries` selecionam o banco `industrial_maintenance`, enquanto `03_insert_data.js` e `05_relations` selecionam `maintenance_service_orders`. A aplicação Java usa `maintenance_service_orders` por padrão.
 
-Os arquivos JavaScript podem ser utilizados no MongoDB Shell (`mongosh`), desde que estejam compatíveis com a modelagem e a estrutura atual do projeto.
+Por isso, não execute todos os scripts em sequência esperando que consultem o mesmo banco. Antes de utilizá-los em conjunto, escolha um único nome de banco e ajuste cópias dos scripts ou sua configuração local. O conteúdo original foi mantido nesta correção.
 
-Exemplo de conexão:
+**Atenção:** o script `03_insert_data.js` executa `deleteMany({})` nas coleções do banco `maintenance_service_orders` antes de inserir dados de demonstração. Ele apaga os documentos existentes dessas coleções. Não o execute em uma base com dados que você deseja preservar; utilize somente uma base descartável/de desenvolvimento.
+
+A aplicação cria coleções ao inserir os primeiros documentos. Os models declaram índices únicos para `equipamento.assetCode`, `tecnico.registration`, `ordem_servico.code` e `peca.code`, mas a criação automática está desabilitada por padrão para evitar falha ao abrir a base legada com documentos de exemplo sem todos esses campos. As regras também são conferidas nos services. Depois de limpar/migrar os dados antigos, os índices únicos podem ser criados no banco escolhido.
+
+Conexão padrão:
 
 ```powershell
 mongosh "mongodb://localhost:27017/maintenance_service_orders"
-```
-
-Para verificar os bancos:
-
-```javascript
-show dbs
-```
-
-Para selecionar o banco:
-
-```javascript
-use maintenance_service_orders
 ```
 
 Para visualizar as coleções:
@@ -705,58 +651,40 @@ Para visualizar as coleções:
 show collections
 ```
 
-Para consultar os documentos:
-
-```javascript
-db.equipamentos.find()
-```
-
-O nome da coleção deve corresponder ao nome efetivamente utilizado na configuração do projeto.
+Os nomes das coleções usados pelos models Java são `empresa`, `setor`, `equipamento`, `tecnico`, `ordem_servico`, `peca`, `fornecedor`, `inspecao`, `plano_manutencao` e `historico_manutencao`.
 
 ## 13. Estrutura do projeto
 
 ```text
 maintenance-service-orders/
-│
 ├── src/
 │   ├── main/
-│   │   ├── java/
-│   │   │   └── br/com/maintenance/
-│   │   │       ├── controller/
-│   │   │       ├── service/
-│   │   │       ├── repository/
-│   │   │       ├── model/
-│   │   │       └── MaintenanceServiceOrdersApplication.java
-│   │   │
-│   │   └── resources/
-│   │       └── application.properties
-│   │
-│   └── test/
-│       └── java/
-│
-├── modeling/
-│   ├── entities.md
-│   └── relationships.md
-│
-├── mongodb/
-│   ├── 01_database.js
-│   ├── 02_collections.js
-│   ├── 03_insert_data.js
-│   ├── 04_queries
-│   └── 05_relations
-│
+│   │   ├── java/br/com/maintenance/
+│   │   │   ├── controller/       # 4 controllers REST
+│   │   │   ├── exception/        # exceções e handler HTTP
+│   │   │   ├── model/            # 10 documentos + classes incorporadas
+│   │   │   ├── repository/       # 10 interfaces MongoRepository
+│   │   │   ├── service/          # regras de negócio dos 4 CRUDs
+│   │   │   └── MaintenanceServiceOrdersApplication.java
+│   │   └── resources/application.properties
+│   └── test/java/br/com/maintenance/service/
+│       ├── EquipamentoServiceTest.java
+│       ├── PecaServiceTest.java
+│       ├── TecnicoServiceTest.java
+│       └── OrdemServicoServiceTest.java
+├── modeling/                    # modelagem original da atividade
+├── mongodb/                     # scripts e arquivos JSON originais
 ├── docs/
 │   ├── api.md
 │   ├── architecture.md
 │   ├── implementation.md
 │   └── TESTES-MANUAIS.md
-│
 ├── pom.xml
 ├── .gitignore
 └── README.md
 ```
 
-A estrutura acima representa a organização planejada. Os diretórios e arquivos devem corresponder aos que realmente estão presentes na versão publicada.
+Os diretórios `modeling/` e `mongodb/` foram mantidos a partir do material recebido. As classes incorporadas `Endereco`, `LocalizacaoSetor`, `Falha`, `Atividade` e `ItemPeca` ficam dentro de `model/` e não representam collections independentes.
 
 ## 14. Como explicar o projeto durante a apresentação
 
@@ -798,7 +726,7 @@ Já uma referência aponta para outro documento armazenado separadamente. Isso e
 
 ### 14.8 Como testamos o sistema?
 
-"Utilizamos o Insomnia para enviar requisições HTTP à API. Com ele conseguimos testar os métodos POST, GET, PUT e DELETE, além de verificar os códigos de resposta e o comportamento das validações."
+"A API pode ser testada pelo Insomnia enviando requisições HTTP. Com ele podemos verificar os métodos POST, GET, PUT e DELETE, os códigos de resposta e o comportamento das validações."
 
 ## 15. Perguntas que podem aparecer na apresentação
 
@@ -890,3 +818,10 @@ O desenvolvimento também proporciona experiência prática com versionamento de
 **Desenvolvido como projeto acadêmico — Sistemas de Informação.**
 
 **Repositório:** [GitHub - maintenance-service-orders](https://github.com/Lucas07silva/maintenance-service-orders)
+
+
+## 13. Preparação de apresentação (MongoDB + Insomnia)
+
+Para preparar um ambiente com dados de demonstração e requisições prontas, consulte [`docs/GUIA-APRESENTACAO.md`](docs/GUIA-APRESENTACAO.md). O pacote inclui `mongodb/06_seed_apresentacao.js` (seed idempotente, sem apagar collections) e a coleção importável `insomnia/maintenance-service-orders-insomnia.json`.
+
+**Atenção:** apenas Equipamento, Técnico, Peça e Ordem de Serviço possuem Controllers REST nesta versão. As outras collections/modelos são populadas pelo seed e consultadas pelo MongoDB Compass/mongosh; os objetos `Endereco`, `LocalizacaoSetor`, `Falha`, `Atividade` e `ItemPeca` são incorporados a documentos e não criam collections próprias. Não use o script antigo `03_insert_data.js` na preparação da apresentação: ele limpa coleções e usa campos de uma versão anterior.
