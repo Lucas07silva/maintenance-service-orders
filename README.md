@@ -147,6 +147,140 @@ O sistema possui 10 entidades principais.
 | Plano de Manutenção | Define informações sobre manutenções planejadas. |
 | Histórico de Manutenção | Armazena registros das intervenções realizadas. |
 
+## Modelo Entidade-Relacionamento (MER)
+
+```erDiagram
+    EMPRESA ||--o{ SETOR : possui
+    SETOR o|--o{ EQUIPAMENTO : organiza
+    EQUIPAMENTO ||--o{ ORDEM_SERVICO : recebe
+    TECNICO o|--o{ ORDEM_SERVICO : atende
+    FORNECEDOR o|--o{ PECA : fornece
+
+    EQUIPAMENTO ||--o{ INSPECAO : recebe
+    TECNICO ||--o{ INSPECAO : realiza
+
+    EQUIPAMENTO ||--o{ PLANO_MANUTENCAO : possui
+    EQUIPAMENTO ||--o{ HISTORICO_MANUTENCAO : registra
+    TECNICO ||--o{ HISTORICO_MANUTENCAO : executa
+    ORDEM_SERVICO ||--o| HISTORICO_MANUTENCAO : referencia
+
+    ORDEM_SERVICO ||--o{ ITEM_PECA : incorpora
+    PECA ||--o{ ITEM_PECA : identifica
+
+    EMPRESA {
+        ObjectId _id PK
+        string name
+        string cnpj
+        string phone
+        string email
+        object address
+    }
+
+    SETOR {
+        ObjectId _id PK
+        string name
+        string description
+        object location
+        ObjectId companyId
+    }
+
+    EQUIPAMENTO {
+        ObjectId _id PK
+        string name
+        string assetCode UK
+        string model
+        string manufacturer
+        string serialNumber
+        date installationDate
+        string status
+        ObjectId sectorId
+    }
+
+    TECNICO {
+        ObjectId _id PK
+        string name
+        string registration UK
+        string phone
+        string email UK
+        array specialties
+        string status
+    }
+
+    ORDEM_SERVICO {
+        ObjectId _id PK
+        string code UK
+        ObjectId equipmentId
+        ObjectId technicianId
+        string type
+        string priority
+        string status
+        date openedAt
+        object failure
+        array activities
+        array parts
+    }
+
+    PECA {
+        ObjectId _id PK
+        string name
+        string code UK
+        string manufacturer
+        string unit
+        decimal unitPrice
+        int stockQuantity
+        int minimumStock
+        ObjectId supplierId
+    }
+
+    FORNECEDOR {
+        ObjectId _id PK
+        string name
+        string cnpj
+        string phone
+        string email
+        object address
+    }
+
+    INSPECAO {
+        ObjectId _id PK
+        ObjectId equipmentId
+        ObjectId technicianId
+        date inspectionDate
+        string status
+        array findings
+        string observations
+    }
+
+    PLANO_MANUTENCAO {
+        ObjectId _id PK
+        string name
+        string description
+        ObjectId equipmentId
+        int frequencyDays
+        date nextMaintenance
+        array activities
+        string status
+    }
+
+    HISTORICO_MANUTENCAO {
+        ObjectId _id PK
+        ObjectId equipmentId
+        ObjectId serviceOrderId
+        ObjectId technicianId
+        date maintenanceDate
+        string maintenanceType
+        string description
+        string observations
+    }
+
+    ITEM_PECA {
+        ObjectId partId
+        int quantity
+        decimal unitPrice
+    }
+```
+
+
 ### 5.1 Documentos embutidos
 
 Documentos embutidos são estruturas armazenadas dentro de outro documento no MongoDB.
