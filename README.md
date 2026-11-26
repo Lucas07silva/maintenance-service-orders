@@ -149,7 +149,9 @@ O sistema possui 10 entidades principais.
 
 ## Modelo Entidade-Relacionamento (MER)
 
-```erDiagram
+
+```mermaid
+erDiagram
     EMPRESA ||--o{ SETOR : possui
     SETOR o|--o{ EQUIPAMENTO : organiza
     EQUIPAMENTO ||--o{ ORDEM_SERVICO : recebe
@@ -279,6 +281,7 @@ O sistema possui 10 entidades principais.
         decimal unitPrice
     }
 ```
+
 
 
 ### 5.1 Documentos embutidos
